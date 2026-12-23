@@ -1673,7 +1673,7 @@ void BaseGui::enableActionsOnPlaying() {
 #endif
 
 #if DVDNAV_SUPPORT
-	if (!core->mdat.filename.startsWith("dvdnav:")) {
+	if (!core->isDiscMenuMode()) {
 		dvdnavUpAct->setEnabled(false);
 		dvdnavDownAct->setEnabled(false);
 		dvdnavLeftAct->setEnabled(false);
@@ -3509,7 +3509,7 @@ void BaseGui::newMediaLoaded() {
 	bool is_disc = ( (core->mdat.type == TYPE_VCD) || (core->mdat.type == TYPE_DVD) || (core->mdat.type == TYPE_AUDIO_CD) );
 #if DVDNAV_SUPPORT
 	// Don't add the list of titles if using dvdnav
-	if ((core->mdat.type == TYPE_DVD) && (core->mdat.filename.startsWith("dvdnav:"))) is_disc = false;
+	if (core->isDiscMenuMode()) is_disc = false;
 #endif
 	if (pref->auto_add_to_playlist && is_disc)
 	{
@@ -4423,9 +4423,7 @@ void BaseGui::openDVD() {
 	} else {
 		if (playlist->maybeSave()) {
 			#if DVDNAV_SUPPORT
-			int first_title = 0;
-			if (!pref->use_dvdnav) first_title = core->firstDVDTitle();
-			core->openDVD( DiscName::joinDVD(0 /*first_title*/, pref->dvd_device, pref->use_dvdnav) );
+			core->openDVD( DiscName::joinDVD(0 /*core->firstDVDTitle()*/, pref->dvd_device, pref->use_dvdnav) );
 			#else
 			core->openDVD( DiscName::joinDVD(0 /*core->firstDVDTitle()*/, pref->dvd_device, false) );
 			#endif
@@ -4912,6 +4910,13 @@ void BaseGui::aboutToExitFullscreen() {
 
 void BaseGui::leftClickFunction() {
 	qDebug("BaseGui::leftClickFunction");
+
+#if DVDNAV_SUPPORT
+	if (core->isDiscMenuActive()) {
+		core->dvdnavMouse();
+		return;
+	}
+#endif
 
 	if (!pref->mouse_left_click_function.isEmpty()) {
 		processFunction(pref->mouse_left_click_function);

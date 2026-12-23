@@ -78,6 +78,8 @@ MPVProcess::MPVProcess(QObject * parent)
 	//, dheight(0)
 	, duration(0)
 	, idle(true)
+	, is_disc(false)
+	, disc_menu(false)
 {
 	player_id = PlayerID::MPV;
 
@@ -166,6 +168,7 @@ bool MPVProcess::start() {
 	//dheight = 0;
 	duration = 0;
 	idle = true;
+	disc_menu = false;
 
 	MyProcess::start();
 
@@ -181,6 +184,7 @@ void MPVProcess::initializeRX() {
 	rx_endfile.setPattern("\"event\":\"end-file\",\"reason\":\"([a-z]+)\"");
 	rx_dvdtitles.setPattern("\\[dvdnav\\] title:\\s+(\\d+)\\s+duration:\\s+(.*)");
 	rx_brtitles.setPattern("\\[bd\\] idx:\\s+(\\d+)\\s+duration:\\s+([0-9:]+)");
+	rx_disctitles.setPattern("--edition=(\\d+) 'title: \\d+ \\(([0-9:]+)");
 	rx_stream_title.setPattern("(?:icy-title: |^ Title: )(.*)");
 	rx_generic.setPattern("^(?:\\[[^\\]]+\\] )?([A-Z_]+)=((?!\\$\\{).*)");
 }
@@ -220,6 +224,8 @@ void MPVProcess::parseLine(QByteArray ba) {
                                       << "mpv-version"
                                       << "media-title" << "stream-path"
                                       << "duration" << "time-pos";
+		// disc-menu-active must go before time-pos: a still picture may notify it only once
+		if (is_disc) l = QStringList() << "disc-menu-active" << "current-edition" << "track-list" << l;
 		QString s;
 		for (int n=0; n < l.count(); n++) {
 			s += QString("{ \"command\": [\"observe_property\", %1, \"%2\"] }\n").arg(n+1).arg(l[n]);
@@ -312,6 +318,10 @@ void MPVProcess::parseLine(QByteArray ba) {
 		md.titles.addName(ID, length);
 	}
 	else
+	if (rx_disctitles.indexIn(line) > -1) {
+		md.titles.addName(rx_disctitles.cap(1).toInt(), rx_disctitles.cap(2));
+	}
+	else
 	if (rx_stream_title.indexIn(line) > -1) {
 		QString s = rx_stream_title.cap(1);
 		qDebug() << "MPVProcess::parseLine: stream_title:" << s;
@@ -360,7 +370,12 @@ void MPVProcess::socketReadyRead() {
 			if (name != "time-pos" && name.indexOf("bitrate") == -1) {
 				qDebug() << "MPVProcess::socketReadyRead:" << event << name << data;
 			}
-			if (name == "pause" && data == "true") emit receivedPause();
+			if (name == "pause") {
+				// A still picture doesn't notify the time when it's resumed
+				if (disc_menu && notified_pause) emit receivedCurrentSec(last_sec);
+				notified_pause = data == "true";
+				if (notified_pause) emit receivedPause();
+			}
 			else
 			if (name == "paused-for-cache" && data == "true") emit receivedBuffering();
 			//else
@@ -383,7 +398,9 @@ void MPVProcess::socketReadyRead() {
 			else
 			if (name == "time-pos") {
 				double sec = data.toDouble();
-				if (!notified_mplayer_is_running && duration > 0 && !idle) {
+				// A disc menu can be a still picture: idle and without duration
+				bool playing = !idle || (disc_menu && !notified_pause);
+				if (!notified_mplayer_is_running && (duration > 0 || disc_menu) && playing) {
 					if (md.video_width == 0 || md.video_height == 0) {
 						md.novideo = true;
 						emit receivedNoVideo();
@@ -392,13 +409,14 @@ void MPVProcess::socketReadyRead() {
 					emit mplayerFullyLoaded();
 					emit receivedCurrentFrame(0); // Set the frame counter to 0
 					notified_mplayer_is_running = true;
+					last_sec = -1; // Forget the previous playback
 					sendCommand("print_text INFO_VIDEO_DSIZE=${=dwidth}x${=dheight}");
 				}
 				if (last_sec != sec) {
 					last_sec = sec;
 					emit receivedCurrentSec(sec);
 				}
-				if (idle) {
+				if (!playing) {
 					emit receivedPause();
 				} else {
 					#if NOTIFY_SUB_CHANGES
@@ -508,6 +526,10 @@ void MPVProcess::socketReadyRead() {
 			else
 			if (name == "chapters") {
 				md.n_chapters = data.toInt();
+				#if NOTIFY_CHAPTER_CHANGES
+				chapters.clear();
+				chapter_info_changed = is_disc;
+				#endif
 				for (int n = 0; n < md.n_chapters; n++) {
 					sendCommand(QString("print_text INFO_CHAPTER_%1_NAME=${chapter-list/%1/title}").arg(n));
 				}
@@ -566,6 +588,28 @@ void MPVProcess::socketReadyRead() {
 						"'${track-list/%1/external-filename:}' "
 						"${track-list/%1/selected}\"").arg(n));
 				}
+			}
+			#endif
+			#if DVDNAV_SUPPORT
+			else
+			if (name == "disc-menu-active") {
+				disc_menu = data == "true";
+				if (disc_menu) {
+					// If the user has changed the subtitle track, mpv may not show the buttons
+					sendCommand("no-osd set sid auto");
+					emit receivedTitleIsMenu();
+				} else {
+					emit receivedTitleIsMovie();
+				}
+			}
+			else
+			if (name == "current-edition") {
+				emit receivedDVDTitle(data.toInt());
+			}
+			else
+			if (name == "track-list") {
+				// The tracks of a disc change while playing
+				sendCommand("print_text INFO_TRACKS_COUNT=${=track-list/count}");
 			}
 			#endif
 			else

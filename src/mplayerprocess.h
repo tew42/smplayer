@@ -116,7 +116,7 @@ public:
 	void changeAF(const QString & filter, bool enable, const QVariant & option = QVariant());
 	void changeStereo3DFilter(bool enable, const QString & in, const QString & out);
 #if DVDNAV_SUPPORT
-	void discSetMousePos(int x, int y);
+	void discMouse(const QString & action, const QPoint & pos, const QSize & size);
 	void discButtonPressed(const QString & button_name);
 #endif
 	void setAspect(double aspect);

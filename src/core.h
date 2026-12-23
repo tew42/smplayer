@@ -57,6 +57,12 @@ public:
 	//! Return the current state
 	State state() { return _state; };
 
+	//! True if the disc was opened to use its menus
+	bool isDiscMenuMode() { return mdat.filename.startsWith("dvdnav:"); };
+
+	//! True if a disc menu is being displayed
+	bool isDiscMenuActive() { return dvdnav_title_is_menu && _state != Stopped; };
+
 	//! Return a string with the name of the current state,
 	//! so it can be printed on debugging messages.
 	QString stateToString();
@@ -378,7 +384,7 @@ public slots:
 	void dvdnavMenu();
 	void dvdnavSelect();
 	void dvdnavPrev();
-	void dvdnavMouse();
+	void dvdnavMouse(const QString & action = "click");
 #endif
 
 	//! Change fullscreen when using the player own window
@@ -463,7 +469,7 @@ protected slots:
 #if DVDNAV_SUPPORT
 	void dvdTitleChanged(int);
 	void askForInfo();
-	void dvdnavUpdateMousePos(QPoint);
+	void dvdnavUpdateMousePos();
 	void dvdTitleIsMenu();
 	void dvdTitleIsMovie();
 #endif
@@ -593,9 +599,7 @@ private:
 	QString initial_subtitle;
 	int initial_second;
 
-#if DVDNAV_SUPPORT
 	bool dvdnav_title_is_menu;
-#endif
 
 	QMap<QString,QString> forced_titles;
 };

@@ -139,7 +139,7 @@ public:
 	void changeAF(const QString & filter, bool enable, const QVariant & option = QVariant());
 	void changeStereo3DFilter(bool enable, const QString & in, const QString & out);
 #if DVDNAV_SUPPORT
-	void discSetMousePos(int x, int y);
+	void discMouse(const QString & action, const QPoint & pos, const QSize & size);
 	void discButtonPressed(const QString & button_name);
 #endif
 	void setAspect(double aspect);
@@ -275,6 +275,8 @@ private:
 	//int dheight;
 	int duration;
 	bool idle;
+	bool is_disc;
+	bool disc_menu;
 
 	#ifndef USE_FILTER_LABELS
 	QString previous_eq;
@@ -311,6 +313,7 @@ private:
 	QRegExp rx_endfile;
 	QRegExp rx_dvdtitles;
 	QRegExp rx_brtitles;
+	QRegExp rx_disctitles;
 	QRegExp rx_stream_title;
 	QRegExp rx_generic;
 

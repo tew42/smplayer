@@ -20,7 +20,7 @@ jobs:
 
     steps:
       - name: Checkout
-        run: git clone https://github.com/smplayer-dev/smplayer-build.git .
+        run: git clone https://github.com/${{ github.repository_owner }}/smplayer-build.git .
 
       #- name: Install sources
       #  run: .\download_packages.cmd

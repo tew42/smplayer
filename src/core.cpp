@@ -85,9 +85,7 @@ Core::Core( MplayerWindow *mpw, QWidget* parent )
 	just_unloaded_external_subs = false;
 	change_volume_after_unpause = false;
 
-#if DVDNAV_SUPPORT
-	dvdnav_title_is_menu = true; // Enabled by default for compatibility with previous versions of mplayer
-#endif
+	dvdnav_title_is_menu = false;
 
 	// Create file_settings
 	file_settings = 0;
@@ -233,9 +231,11 @@ Core::Core( MplayerWindow *mpw, QWidget* parent )
 	connect( proc, SIGNAL(receivedDVDTitle(int)), 
              this, SLOT(dvdTitleChanged(int)), Qt::QueuedConnection );
 
-	QTimer * ask_timer = new QTimer(this);
-	connect( ask_timer, SIGNAL(timeout()), this, SLOT(askForInfo()) );
-	ask_timer->start(5000);
+	if (proc->isMPlayer()) {
+		QTimer * ask_timer = new QTimer(this);
+		connect( ask_timer, SIGNAL(timeout()), this, SLOT(askForInfo()) );
+		ask_timer->start(5000);
+	}
 
 	connect( proc, SIGNAL(receivedTitleIsMenu()),
              this, SLOT(dvdTitleIsMenu()) );
@@ -260,8 +260,8 @@ Core::Core( MplayerWindow *mpw, QWidget* parent )
              mplayerwindow, SLOT(playingStarted()) );
 
 #if DVDNAV_SUPPORT
-	connect( mplayerwindow->videoLayer(), SIGNAL(mouseMoved(QPoint)),
-             this, SLOT(dvdnavUpdateMousePos(QPoint)) );
+	connect( mplayerwindow, SIGNAL(mouseMoved(QPoint)),
+             this, SLOT(dvdnavUpdateMousePos()) );
 #endif
 
 #if REPAINT_BACKGROUND_OPTION
@@ -465,7 +465,7 @@ void Core::open(QString file, int seek) {
 	if ( (fi.exists()) && (fi.suffix().toLower()=="iso") ) {
 		qDebug("Core::open: * identified as a dvd iso");
 #if DVDNAV_SUPPORT
-		openDVD( DiscName::joinDVD(0, file, pref->use_dvdnav) );
+		openDVD( DiscName::joinDVD(pref->use_dvdnav ? 0 : firstDVDTitle(), file, pref->use_dvdnav) );
 #else
 		openDVD( DiscName::joinDVD(firstDVDTitle(), file, false) );
 #endif
@@ -486,7 +486,7 @@ void Core::open(QString file, int seek) {
 		if (Helper::directoryContainsDVD(file)) {
 			qDebug("Core::open: * directory contains a dvd");
 #if DVDNAV_SUPPORT
-			openDVD( DiscName::joinDVD(firstDVDTitle(), file, pref->use_dvdnav) );
+			openDVD( DiscName::joinDVD(pref->use_dvdnav ? 0 : firstDVDTitle(), file, pref->use_dvdnav) );
 #else
 			openDVD( DiscName::joinDVD(firstDVDTitle(), file, false) );
 #endif
@@ -1981,6 +1981,9 @@ void Core::startMplayer( QString file, double seek ) {
 #endif
 
 #if 1
+	// Playback restarts in the disc menu, so the disc has to select the tracks again
+	if (isDiscMenuMode()) mset.current_audio_id = mset.current_subtitle_track = MediaSettings::NoneSelected;
+
 	if (mset.current_video_id != MediaSettings::NoneSelected) {
 		proc->setOption("vid", QString::number(mset.current_video_id));
 	}
@@ -1998,7 +2001,8 @@ void Core::startMplayer( QString file, double seek ) {
 	#ifdef MPV_SUPPORT
 	if (proc->isMPV()) {
 		// Check if the user doesn't want to auto load any subtitle
-		if (!pref->autoload_sub && mset.current_subtitle_track == MediaSettings::NoneSelected) {
+		// (the buttons of a DVD menu are a subtitle track)
+		if (!pref->autoload_sub && !isDiscMenuMode() && mset.current_subtitle_track == MediaSettings::NoneSelected) {
 			proc->setOption("sid", "-1");
 		}
 		else
@@ -2181,7 +2185,7 @@ void Core::startMplayer( QString file, double seek ) {
 		case TYPE_FILE	 	: cache = pref->cache_for_files; break;
 		case TYPE_DVD 		: cache = pref->cache_for_dvds; 
 							  #if DVDNAV_SUPPORT
-							  if (file.startsWith("dvdnav:")) cache = 0;
+							  if (isDiscMenuMode()) cache = 0;
 							  #endif
 		                      break;
 		case TYPE_STREAM 	: cache = pref->cache_for_streams; break;
@@ -2226,7 +2230,7 @@ void Core::startMplayer( QString file, double seek ) {
 		}
 		else
 		// If seek < 5 it's better to allow the video to start from the beginning
-		if ((seek >= 5) && (!mset.loop)) {
+		if ((seek >= 5) && (!mset.loop) && (!isDiscMenuMode())) {
 			proc->setOption("ss", QString::number(seek));
 		}
 	}
@@ -2677,10 +2681,8 @@ void Core::startMplayer( QString file, double seek ) {
 	#endif
 
 #if DVDNAV_SUPPORT
-	if (proc->isMPV() && file.startsWith("dvdnav:")) {
-		// Hack to open the DVD menu with MPV
-		file = "dvd://menu";
-	}
+	if (proc->isMPV() && isDiscMenuMode()) proc->setOption("disc-menu");
+	dvdnav_title_is_menu = false;
 #endif
 
 #ifdef Q_OS_WIN
@@ -2785,6 +2787,9 @@ void Core::seek(int secs) {
 }
 
 void Core::seek_cmd(double secs, int mode) {
+	// Seeking in a disc menu is useless and mpv would hide its buttons
+	if (isDiscMenuActive()) return;
+
 	proc->seek(secs, mode, pref->precise_seeking);
 }
 
@@ -3715,7 +3720,8 @@ void Core::changeSubVisibility(bool visible) {
 	pref->sub_visibility = visible;
 
 	if (proc->isRunning()) {
-		proc->setSubtitlesVisibility(pref->sub_visibility);
+		// The buttons of a DVD menu are a subtitle track
+		proc->setSubtitlesVisibility(pref->sub_visibility || dvdnav_title_is_menu);
 	}
 
 	if (pref->sub_visibility) 
@@ -4216,7 +4222,7 @@ void Core::changeTitle(int ID) {
 	else
 	if (mdat.type == TYPE_DVD) {
 		#if DVDNAV_SUPPORT
-		if (mdat.filename.startsWith("dvdnav:")) {
+		if (isDiscMenuMode()) {
 			proc->setTitle(ID);
 		} else {
 		#endif
@@ -4673,12 +4679,12 @@ void Core::dvdnavPrev() {
 	proc->discButtonPressed("prev");
 }
 
-void Core::dvdnavMouse() {
-	qDebug("Core::dvdnavMouse");
+void Core::dvdnavMouse(const QString & action) {
+	if (!isDiscMenuActive()) return;
 
-	if ((state() == Playing) && (mdat.filename.startsWith("dvdnav:"))) {
-		proc->discButtonPressed("mouse");
-	}
+	QWidget * video = mplayerwindow->videoLayer();
+	QPoint pos = video->mapFromGlobal(QCursor::pos());
+	if (video->rect().contains(pos)) proc->discMouse(action, pos, video->size());
 }
 #endif
 
@@ -5184,42 +5190,34 @@ void Core::durationChanged(double length) {
 #if DVDNAV_SUPPORT
 void Core::dvdTitleChanged(int title) {
 	qDebug("Core::dvdTitleChanged: %d", title);
+	if (isDiscMenuMode()) {
+		mset.current_title_id = title;
+		initializeMenus();
+		updateWidgets();
+	}
 }
 
 void Core::askForInfo() {
-	if (proc->isMPlayer()) {
-		if ((state() == Playing) && (mdat.filename.startsWith("dvdnav:"))) {
-			proc->setPausingPrefix(pausing_prefix());
-			proc->askForLength();
-		}
+	if ((state() == Playing) && isDiscMenuMode()) {
+		proc->setPausingPrefix(pausing_prefix());
+		proc->askForLength();
 	}
 }
 
-void Core::dvdnavUpdateMousePos(QPoint pos) {
-#if 0
-	bool under_mouse = mplayerwindow->videoLayer()->underMouse();
-
-	qDebug("Core::dvdnavUpdateMousePos: %d %d", pos.x(), pos.y());
-	qDebug("Core::dvdnavUpdateMousePos: state: %d", state());
-	qDebug("Core::dvdnavUpdateMousePos: filename: %s", mdat.filename.toUtf8().constData());
-	qDebug("Core::dvdnavUpdateMousePos: dvdnav_title_is_menu: %d", dvdnav_title_is_menu);
-	qDebug("Core::dvdnavUpdateMousePos: under mouse: %d", under_mouse);
-#endif
-	if ((state() == Playing) && (mdat.filename.startsWith("dvdnav:")) && (dvdnav_title_is_menu)) {
-		//if (under_mouse) {
-			proc->discSetMousePos(pos.x(), pos.y());
-		//}
-	}
+void Core::dvdnavUpdateMousePos() {
+	dvdnavMouse("move");
 }
 
 void Core::dvdTitleIsMenu() {
 	qDebug("Core::dvdTitleIsMenu");
 	dvdnav_title_is_menu = true;
+	proc->setSubtitlesVisibility(true);
 }
 
 void Core::dvdTitleIsMovie() {
 	qDebug("Core::dvdTitleIsMovie");
 	dvdnav_title_is_menu = false;
+	proc->setSubtitlesVisibility(pref->sub_visibility);
 }
 #endif
 

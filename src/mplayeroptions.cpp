@@ -588,8 +588,9 @@ void MplayerProcess::setTitle(int ID) {
 }
 
 #if DVDNAV_SUPPORT
-void MplayerProcess::discSetMousePos(int x, int y) {
-	sendCommand(QString("set_mouse_pos %1 %2").arg(x).arg(y));
+void MplayerProcess::discMouse(const QString & action, const QPoint & pos, const QSize &) {
+	sendCommand(QString("set_mouse_pos %1 %2").arg(pos.x()).arg(pos.y()));
+	if (action == "click") sendCommand("dvdnav mouse");
 }
 
 void MplayerProcess::discButtonPressed(const QString & button_name) {

@@ -127,7 +127,8 @@ void MPVProcess::setMedia(const QString & media, bool is_playlist) {
 	arg << "--audio-client-name=SMPlayer";
 #endif
 
-	if (media.toLower().startsWith("dvd:")) arg << "--msg-level=dvdnav=v";
+	is_disc = media.toLower().startsWith("dvd");
+	if (is_disc) arg << "--msg-level=dvdnav=v";
 
 #ifndef IPC_READ
 	#ifdef CUSTOM_STATUS
@@ -443,6 +444,10 @@ void MPVProcess::setOption(const QString & option_name, const QVariant & value) 
 	else
 	if (option_name == "tsprog") {
 		// Unsupported
+	}
+	else
+	if (option_name == "disc-menu") {
+		if (isOptionAvailable("--disc-menu")) arg << "--disc-menu";
 	}
 	else
 	if (option_name == "dvdangle") {
@@ -1221,21 +1226,13 @@ void MPVProcess::switchCapturing() {
 #endif
 
 void MPVProcess::setTitle(int ID) {
-	sendCommand("set disc-title " + QString::number(ID));
+	sendCommand("set edition " + QString::number(ID));
 }
 
 #if DVDNAV_SUPPORT
-void MPVProcess::discSetMousePos(int x, int y) {
-	qDebug("MPVProcess::discSetMousePos: %d %d", x, y);
-	//sendCommand(QString("discnav mouse_move %1 %2").arg(x).arg(y));
-	// mouse_move doesn't accept options :?
-
-	// For some reason this doesn't work either...
-	// So it's not possible to select options in the dvd menus just
-	// because there's no way to pass the mouse position to mpv, or it
-	// ignores it.
-	sendCommand(QString("mouse %1 %2").arg(x).arg(y));
-	//sendCommand("discnav mouse_move");
+void MPVProcess::discMouse(const QString & action, const QPoint & pos, const QSize & size) {
+	sendCommand(QString("discnav mouse-%1 %2 %3").arg(action)
+		.arg((double) pos.x() / size.width()).arg((double) pos.y() / size.height()));
 }
 
 void MPVProcess::discButtonPressed(const QString & button_name) {

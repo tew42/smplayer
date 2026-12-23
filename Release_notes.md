@@ -1,5 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
+**New features**
+- Added support for DVD menus (Preferences -> Drives). Requires mpv 0.42 or newer.
+
 ## [26.8] - 2026-08-29
 
 **New features**

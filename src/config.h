@@ -105,10 +105,9 @@
 
 
 // DVDNAV_SUPPORT
-// if 1, smplayer will be compiled with support for mplayer's dvdnav
-#ifdef MPLAYER_SUPPORT
-#define DVDNAV_SUPPORT 0
-#endif
+// if 1, smplayer will be compiled with support for DVD menus
+
+#define DVDNAV_SUPPORT 1
 
 
 // PROGRAM_SWITCH

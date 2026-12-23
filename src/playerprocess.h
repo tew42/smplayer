@@ -122,7 +122,8 @@ public:
 	virtual void changeAF(const QString & filter, bool enable, const QVariant & option = QVariant()) = 0;
 	virtual void changeStereo3DFilter(bool enable, const QString & in, const QString & out) = 0;
 #if DVDNAV_SUPPORT
-	virtual void discSetMousePos(int x, int y) = 0;
+	//! action is "move" or "click", pos is relative to a video of the given size
+	virtual void discMouse(const QString & action, const QPoint & pos, const QSize & size) = 0;
 	virtual void discButtonPressed(const QString & button_name) = 0;
 #endif
 	virtual void setAspect(double aspect) = 0;
